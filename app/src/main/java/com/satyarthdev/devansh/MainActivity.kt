@@ -355,6 +355,19 @@ private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Un
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var matches by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var teams by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var selectedMatchId by remember { mutableStateOf("") }
+    var selectedTeamId by remember { mutableStateOf("") }
+    var matchMenu by remember { mutableStateOf(false) }
+    var teamMenu by remember { mutableStateOf(false) }
+    var roomId by remember { mutableStateOf("") }
+    var roomPassword by remember { mutableStateOf("") }
+
+    LaunchedEffect(token) {
+        matches = runCatching { SupabaseRepository.fetchRows("matches", "id,title,map_name") }.getOrDefault(emptyList())
+        teams = runCatching { SupabaseRepository.fetchRows("teams", "id,name") }.getOrDefault(emptyList())
+    }
 
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -433,8 +446,22 @@ private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Un
             Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("4. Publish verified result", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = resultMatchId, onValueChange = { resultMatchId = it.trim() }, label = { Text("Match UUID") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = resultTeamId, onValueChange = { resultTeamId = it.trim() }, label = { Text("Team UUID") }, modifier = Modifier.fillMaxWidth())
+                    Box {
+                        TextButton(onClick = { matchMenu = true }) { Text(matches.firstOrNull { it.optString("id") == resultMatchId }?.optString("title") ?: "Select match", color = Terracotta) }
+                        DropdownMenu(expanded = matchMenu, onDismissRequest = { matchMenu = false }) {
+                            matches.forEach { match ->
+                                DropdownMenuItem(text = { Text(match.optString("title", "Match")) }, onClick = { resultMatchId = match.optString("id"); matchMenu = false })
+                            }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { teamMenu = true }) { Text(teams.firstOrNull { it.optString("id") == resultTeamId }?.optString("name") ?: "Select team", color = Terracotta) }
+                        DropdownMenu(expanded = teamMenu, onDismissRequest = { teamMenu = false }) {
+                            teams.forEach { team ->
+                                DropdownMenuItem(text = { Text(team.optString("name", "Team")) }, onClick = { resultTeamId = team.optString("id"); teamMenu = false })
+                            }
+                        }
+                    }
                     OutlinedTextField(value = placement, onValueChange = { placement = it.filter(Char::isDigit).take(3) }, label = { Text("Placement") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = points, onValueChange = { points = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) }, label = { Text("Points") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = kills, onValueChange = { kills = it.filter(Char::isDigit).take(3) }, label = { Text("Kills") }, modifier = Modifier.fillMaxWidth())
@@ -449,6 +476,35 @@ private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Un
                             finally { busy = false }
                         }
                     }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) { Text(if (busy) "Saving…" else "Publish result") }
+                }
+            }
+        }
+        item {
+            Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("5. Match room access", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Only approved team captains can read these details.", color = Muted, fontSize = 12.sp)
+                    Box {
+                        TextButton(onClick = { matchMenu = true }) { Text(matches.firstOrNull { it.optString("id") == selectedMatchId }?.optString("title") ?: "Select match", color = Terracotta) }
+                        DropdownMenu(expanded = matchMenu, onDismissRequest = { matchMenu = false }) {
+                            matches.forEach { match ->
+                                DropdownMenuItem(text = { Text(match.optString("title", "Match")) }, onClick = { selectedMatchId = match.optString("id"); matchMenu = false })
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = roomId, onValueChange = { roomId = it.take(80) }, label = { Text("Room ID") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = roomPassword, onValueChange = { roomPassword = it.take(80) }, label = { Text("Room password") }, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !busy && selectedMatchId.isNotBlank() && roomId.isNotBlank(), onClick = {
+                        busy = true; error = null
+                        scope.launch {
+                            try {
+                                SupabaseRepository.saveMatchPrivateDetails(token, selectedMatchId, roomId, roomPassword)
+                                onInfo("Private room details saved. Approved captains can access them.")
+                                roomId = ""; roomPassword = ""
+                            } catch (e: Exception) { error = e.message ?: "Could not save room details." }
+                            finally { busy = false }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) { Text(if (busy) "Saving…" else "Save room details") }
                 }
             }
         }
