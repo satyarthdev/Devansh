@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val Cream = Color(0xFFF5F0E7)
 private val Paper = Color(0xFFFFFCF7)
@@ -40,6 +41,8 @@ class MainActivity : ComponentActivity() {
 fun DevanshApp() {
     var tab by remember { mutableStateOf("Home") }
     var showLogin by remember { mutableStateOf(false) }
+    var session by remember { mutableStateOf<AuthSession?>(null) }
+    var showAdminPanel by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var backendMessage by remember { mutableStateOf("Connecting to tournament database…") }
 
@@ -77,8 +80,10 @@ fun DevanshApp() {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Header(onLogin = { showLogin = true })
-                when (tab) {
+                Header(onLogin = { showLogin = true }, isAdmin = session?.isAdmin == true, onAdmin = { showAdminPanel = true })
+                if (showAdminPanel && session?.isAdmin == true) {
+                    AdminPanel(token = session!!.accessToken, onBack = { showAdminPanel = false }, onInfo = { notice = it })
+                } else when (tab) {
                     "Home" -> HomeScreen(
                         onMatches = { tab = "Matches" },
                         onRegister = { notice = "Tournament registration will open when the official tournament is published." },
@@ -90,7 +95,10 @@ fun DevanshApp() {
                 }
             }
         }
-        if (showLogin) LoginDialog(onDismiss = { showLogin = false }, onInfo = { notice = it })
+        if (showLogin) LoginDialog(
+            onDismiss = { showLogin = false },
+            onAuthenticated = { session = it; showLogin = false; notice = if (it.isAdmin) "Admin access verified." else "You are signed in." }
+        )
         notice?.let { message ->
             AlertDialog(
                 onDismissRequest = { notice = null },
@@ -104,7 +112,7 @@ fun DevanshApp() {
 }
 
 @Composable
-private fun Header(onLogin: () -> Unit) {
+private fun Header(onLogin: () -> Unit, isAdmin: Boolean, onAdmin: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Paper).padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
@@ -113,8 +121,13 @@ private fun Header(onLogin: () -> Unit) {
             Text("DEVANSH", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
             Text("ESPORTS  •  TOURNAMENTS  •  COMMUNITY", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
         }
-        FilledTonalIconButton(onClick = onLogin, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Cream, contentColor = Terracotta)) {
-            Icon(Icons.Rounded.Person, contentDescription = "Login")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (isAdmin) FilledTonalIconButton(onClick = onAdmin, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Cream, contentColor = Terracotta)) {
+                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = "Admin panel")
+            }
+            FilledTonalIconButton(onClick = onLogin, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Cream, contentColor = Terracotta)) {
+                Icon(Icons.Rounded.Person, contentDescription = "Login")
+            }
         }
     }
 }
@@ -277,28 +290,98 @@ private fun Footer() {
 }
 
 @Composable
-private fun LoginDialog(onDismiss: () -> Unit, onInfo: (String) -> Unit) {
+private fun LoginDialog(
+    onDismiss: () -> Unit,
+    onAuthenticated: (AuthSession) -> Unit
+) {
     var username by remember { mutableStateOf("") }
     var uid by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var isRegister by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!loading) onDismiss() },
         containerColor = Paper,
-        title = { Text("Welcome back", color = Ink, fontWeight = FontWeight.Bold) },
+        title = { Text(if (isRegister) "Create account" else "Welcome back", color = Ink, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Sign-in design preview. OTP is not used.", color = Muted, fontSize = 12.sp)
-                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true)
-                OutlinedTextField(value = uid, onValueChange = { uid = it }, label = { Text("Player UID") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(value = pin, onValueChange = { pin = it.take(32) }, label = { Text("Private PIN / password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("No OTP. Your password is private; never share it.", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(value = username, onValueChange = { username = it.trim().take(20) }, label = { Text("Username") }, singleLine = true)
+                OutlinedTextField(value = uid, onValueChange = { uid = it.filter(Char::isDigit).take(20) }, label = { Text("Free Fire Player UID") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(value = password, onValueChange = { password = it.take(72) }, label = { Text("Password (8+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                if (error != null) Text(error!!, color = Terracotta, fontSize = 12.sp)
+                TextButton(onClick = { isRegister = !isRegister; error = null }, enabled = !loading) {
+                    Text(if (isRegister) "Already registered? Sign in" else "New player? Create account", color = Terracotta)
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                onInfo("Login is a UI preview only. Secure account creation and server verification will be connected before real accounts are enabled.")
-            }) { Text("Continue", color = Terracotta) }
+            TextButton(enabled = !loading, onClick = {
+                if (username.isBlank() || uid.isBlank() || password.length < 8) {
+                    error = "Enter username, numeric UID and a password of at least 8 characters."
+                    return@TextButton
+                }
+                loading = true
+                error = null
+                scope.launch {
+                    try {
+                        if (isRegister) SupabaseRepository.register(username, uid, password)
+                        val signedIn = SupabaseRepository.signIn(username, uid, password)
+                        onAuthenticated(signedIn)
+                    } catch (e: Exception) {
+                        error = e.message ?: "Could not complete request. Please try again."
+                    } finally { loading = false }
+                }
+            }) { Text(if (loading) "Please wait…" else if (isRegister) "Create & sign in" else "Sign in", color = Terracotta) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } }
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("Cancel", color = Muted) } }
     )
+}
+
+@Composable
+private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var game by remember { mutableStateOf("Free Fire") }
+    var description by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            TextButton(onClick = onBack) { Text("← Back to app", color = Terracotta) }
+            SectionTitle("Admin control room", "Private organizer tools • verified admin session")
+        }
+        item {
+            Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Publish tournament", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = title, onValueChange = { title = it.take(80) }, label = { Text("Tournament name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = game, onValueChange = { game = it.take(40) }, label = { Text("Game") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = description, onValueChange = { description = it.take(500) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                    if (error != null) Text(error!!, color = Terracotta, fontSize = 12.sp)
+                    Button(enabled = !busy && title.isNotBlank() && game.isNotBlank(), onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                SupabaseRepository.createTournament(token, title, game, description)
+                                onInfo("Tournament published successfully.")
+                                title = ""
+                                description = ""
+                            } catch (e: Exception) {
+                                error = e.message ?: "Could not publish tournament."
+                            } finally { busy = false }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) {
+                        Text(if (busy) "Publishing…" else "Publish tournament")
+                    }
+                }
+            }
+        }
+        item { Text("Admin permissions are checked by Supabase Row Level Security. Hiding this panel alone is not the security boundary.", color = Muted, fontSize = 11.sp) }
+        item { Footer() }
+    }
 }
