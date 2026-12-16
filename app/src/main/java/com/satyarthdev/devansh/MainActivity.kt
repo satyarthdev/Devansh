@@ -212,10 +212,31 @@ private fun ResultsScreen() {
 
 @Composable
 private fun TeamsScreen() {
+    var rows by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        rows = runCatching { SupabaseRepository.fetchRows("teams", "id,name,game_uid,created_at") }.getOrDefault(emptyList())
+        loading = false
+    }
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionTitle("Teams & players", "Your squad community") }
-        item { EmptyState(Icons.Rounded.Groups, "Teams are coming soon", "Team profiles will appear here when registrations are enabled.") }
+        item { SectionTitle("Teams & players", "Registered squads") }
+        if (loading) item { Text("Loading teams…", color = Muted) }
+        else if (rows.isEmpty()) item { EmptyState(Icons.Rounded.Groups, "No teams registered yet", "Squads will appear here after registration.") }
+        else items(rows.size) { i ->
+            val r = rows[i]
+            DataCard(r.optString("name", "Team"), "Player UID: ${r.optString("game_uid", "Not provided")}")
+        }
         item { Footer() }
+    }
+}
+
+@Composable
+private fun DataCard(title: String, subtitle: String) {
+    Surface(color = Paper, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Muted, fontSize = 12.sp)
+        }
     }
 }
 
