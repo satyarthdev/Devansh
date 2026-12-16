@@ -3,43 +3,77 @@ package com.satyarthdev.devansh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class AuthSession(val accessToken: String, val userId: String, val isAdmin: Boolean)
+
 object SupabaseRepository {
     private const val PROJECT_URL = "https://esetkoqctpiqjgauhkxr.supabase.co"
-    // Publishable key is intended for use in client apps. Row Level Security protects the data.
     private const val PUBLISHABLE_KEY = "sb_publishable_aQ79JFOImSBdyVha3okVng_TOhxJE0S"
 
-    suspend fun fetchRows(table: String, select: String): List<org.json.JSONObject> = withContext(Dispatchers.IO) {
-        require(table in setOf("tournaments", "matches", "teams", "announcements", "results"))
-        val connection = (URL("$PROJECT_URL/rest/v1/$table?select=$select&order=created_at.desc").openConnection() as HttpURLConnection)
+    private fun request(path: String, method: String = "GET", body: JSONObject? = null, token: String? = null, prefer: String? = null): String {
+        val connection = (URL("$PROJECT_URL/$path").openConnection() as HttpURLConnection)
         try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
+            connection.requestMethod = method
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
             connection.setRequestProperty("apikey", PUBLISHABLE_KEY)
+            connection.setRequestProperty("Accept", "application/json")
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                if (prefer != null) connection.setRequestProperty("Prefer", prefer)
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("Supabase request failed: HTTP $code")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val array = JSONArray(body)
-            (0 until array.length()).map { array.getJSONObject(it) }
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                val message = runCatching { JSONObject(response).optString("msg").ifBlank { JSONObject(response).optString("message") } }.getOrDefault("")
+                throw IllegalStateException(message.ifBlank { "Server request failed (HTTP $code)" })
+            }
+            return response
         } finally { connection.disconnect() }
     }
 
+    suspend fun register(username: String, uid: String, password: String): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("username", username).put("player_uid", uid).put("password", password)
+        val response = request("functions/v1/devansh-register", "POST", body)
+        JSONObject(response).optString("message", "Account created")
+    }
+
+    suspend fun signIn(username: String, uid: String, password: String): AuthSession = withContext(Dispatchers.IO) {
+        val email = "${username.trim().lowercase()}.${uid.trim()}@users.devansh.invalid"
+        val body = JSONObject().put("email", email).put("password", password)
+        val response = JSONObject(request("auth/v1/token?grant_type=password", "POST", body))
+        val user = response.getJSONObject("user")
+        val metadata = user.optJSONObject("app_metadata") ?: JSONObject()
+        AuthSession(response.getString("access_token"), user.getString("id"), metadata.optString("role") == "admin")
+    }
+
+    suspend fun fetchRows(table: String, select: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        require(table in setOf("tournaments", "matches", "teams", "announcements", "results"))
+        val body = request("rest/v1/$table?select=$select&order=created_at.desc")
+        val array = JSONArray(body)
+        (0 until array.length()).map { array.getJSONObject(it) }
+    }
+
+    suspend fun createTournament(token: String, title: String, game: String, description: String): Unit = withContext(Dispatchers.IO) {
+        val row = JSONObject()
+            .put("title", title.trim())
+            .put("game", game.trim())
+            .put("description", description.trim())
+            .put("entry_fee", 0)
+            .put("prize_pool", 0)
+            .put("status", "published")
+        request("rest/v1/tournaments", "POST", row, token, "return=minimal")
+    }
+
     suspend fun fetchTournamentCount(): Int = withContext(Dispatchers.IO) {
-        val connection = (URL("$PROJECT_URL/rest/v1/tournaments?select=id&status=neq.draft").openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("apikey", PUBLISHABLE_KEY)
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("Supabase request failed: HTTP $code")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            JSONArray(body).length()
-        } finally {
-            connection.disconnect()
-        }
+        val body = request("rest/v1/tournaments?select=id&status=neq.draft")
+        JSONArray(body).length()
     }
 }
