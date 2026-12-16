@@ -172,9 +172,20 @@ private fun HomeScreen(onMatches: () -> Unit, onRegister: () -> Unit, backendMes
 
 @Composable
 private fun MatchesScreen() {
+    var rows by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        rows = runCatching { SupabaseRepository.fetchRows("matches", "id,title,starts_at,map_name,status") }.getOrDefault(emptyList())
+        loading = false
+    }
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionTitle("Matches", "Upcoming tournament fixtures") }
-        item { EmptyState(Icons.Rounded.CalendarMonth, "No fixtures published yet", "Official match schedules will appear here when added by the tournament organizer.") }
+        item { SectionTitle("Matches", "Live fixtures from the tournament database") }
+        if (loading) item { Text("Loading matches…", color = Muted) }
+        else if (rows.isEmpty()) item { EmptyState(Icons.Rounded.CalendarMonth, "No fixtures published yet", "Official match schedules will appear here when the organizer adds them.") }
+        else items(rows.size) { i ->
+            val r = rows[i]
+            DataCard(r.optString("title", "Match"), listOf(r.optString("map_name", "Map not set"), r.optString("starts_at", "Time to be announced"), r.optString("status", "scheduled").uppercase()).joinToString("  •  "))
+        }
         item { Footer() }
     }
 }
