@@ -83,6 +83,18 @@ object SupabaseRepository {
         request("rest/v1/announcements", "POST", row, token, "return=minimal")
     }
 
+    suspend fun saveMatchPrivateDetails(token: String, matchId: String, roomId: String, roomPassword: String): Unit = withContext(Dispatchers.IO) {
+        val row = JSONObject().put("match_id", matchId.trim()).put("room_id", roomId.trim()).put("room_password", roomPassword.trim())
+        request("rest/v1/match_private_details?on_conflict=match_id", "POST", row, token, "resolution=merge-duplicates,return=minimal")
+    }
+
+    suspend fun fetchPrivateMatchDetails(token: String, matchId: String): JSONObject? = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(matchId, "UTF-8")
+        val body = request("rest/v1/match_private_details?select=room_id,room_password&match_id=eq.$encoded", token = token)
+        val rows = JSONArray(body)
+        if (rows.length() == 0) null else rows.getJSONObject(0)
+    }
+
     suspend fun createResult(token: String, matchId: String, teamId: String, placement: Int, points: Double, kills: Int): Unit = withContext(Dispatchers.IO) {
         val row = JSONObject().put("match_id", matchId.trim()).put("team_id", teamId.trim())
             .put("placement", placement).put("points", points).put("kills", kills)
