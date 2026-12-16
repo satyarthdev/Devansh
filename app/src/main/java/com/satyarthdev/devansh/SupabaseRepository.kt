@@ -68,7 +68,7 @@ object SupabaseRepository {
             .put("description", description.trim())
             .put("entry_fee", 0)
             .put("prize_pool", 0)
-            .put("status", "published")
+            .put("status", "upcoming")
         request("rest/v1/tournaments", "POST", row, token, "return=minimal")
     }
 
