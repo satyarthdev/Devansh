@@ -72,6 +72,17 @@ object SupabaseRepository {
         request("rest/v1/tournaments", "POST", row, token, "return=minimal")
     }
 
+    suspend fun createMatch(token: String, tournamentId: String, title: String, mapName: String, startsAt: String): Unit = withContext(Dispatchers.IO) {
+        val row = JSONObject().put("tournament_id", tournamentId.trim()).put("title", title.trim()).put("map_name", mapName.trim()).put("status", "scheduled")
+        if (startsAt.isNotBlank()) row.put("starts_at", startsAt.trim())
+        request("rest/v1/matches", "POST", row, token, "return=minimal")
+    }
+
+    suspend fun createAnnouncement(token: String, title: String, body: String): Unit = withContext(Dispatchers.IO) {
+        val row = JSONObject().put("title", title.trim()).put("body", body.trim()).put("published", true)
+        request("rest/v1/announcements", "POST", row, token, "return=minimal")
+    }
+
     suspend fun fetchTournamentCount(): Int = withContext(Dispatchers.IO) {
         val body = request("rest/v1/tournaments?select=id&status=neq.draft")
         JSONArray(body).length()
