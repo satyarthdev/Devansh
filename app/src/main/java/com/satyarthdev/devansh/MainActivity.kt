@@ -343,12 +343,19 @@ private fun LoginDialog(
 
 @Composable
 private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Unit) {
-    var title by remember { mutableStateOf("") }
+    var tournamentTitle by remember { mutableStateOf("") }
     var game by remember { mutableStateOf("Free Fire") }
     var description by remember { mutableStateOf("") }
+    var tournamentId by remember { mutableStateOf("") }
+    var matchTitle by remember { mutableStateOf("") }
+    var mapName by remember { mutableStateOf("Bermuda") }
+    var startsAt by remember { mutableStateOf("") }
+    var announcementTitle by remember { mutableStateOf("") }
+    var announcementBody by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             TextButton(onClick = onBack) { Text("← Back to app", color = Terracotta) }
@@ -356,32 +363,69 @@ private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Un
         }
         item {
             Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Publish tournament", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = title, onValueChange = { title = it.take(80) }, label = { Text("Tournament name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("1. Publish tournament", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = tournamentTitle, onValueChange = { tournamentTitle = it.take(80) }, label = { Text("Tournament name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = game, onValueChange = { game = it.take(40) }, label = { Text("Game") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = description, onValueChange = { description = it.take(500) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
-                    if (error != null) Text(error!!, color = Terracotta, fontSize = 12.sp)
-                    Button(enabled = !busy && title.isNotBlank() && game.isNotBlank(), onClick = {
-                        busy = true
-                        error = null
+                    Button(enabled = !busy && tournamentTitle.isNotBlank(), onClick = {
+                        busy = true; error = null
                         scope.launch {
                             try {
-                                SupabaseRepository.createTournament(token, title, game, description)
-                                onInfo("Tournament published successfully.")
-                                title = ""
-                                description = ""
-                            } catch (e: Exception) {
-                                error = e.message ?: "Could not publish tournament."
-                            } finally { busy = false }
+                                SupabaseRepository.createTournament(token, tournamentTitle, game, description)
+                                onInfo("Tournament published as upcoming.")
+                                tournamentTitle = ""; description = ""
+                            } catch (e: Exception) { error = e.message ?: "Could not publish tournament." }
+                            finally { busy = false }
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) {
-                        Text(if (busy) "Publishing…" else "Publish tournament")
-                    }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) { Text(if (busy) "Saving…" else "Publish tournament") }
                 }
             }
         }
-        item { Text("Admin permissions are checked by Supabase Row Level Security. Hiding this panel alone is not the security boundary.", color = Muted, fontSize = 11.sp) }
+        item {
+            Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("2. Add match schedule", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = tournamentId, onValueChange = { tournamentId = it.trim() }, label = { Text("Tournament UUID") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = matchTitle, onValueChange = { matchTitle = it.take(80) }, label = { Text("Match title") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = mapName, onValueChange = { mapName = it.take(40) }, label = { Text("Map") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = startsAt, onValueChange = { startsAt = it.take(35) }, label = { Text("Start time (ISO 8601, optional)") }, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !busy && tournamentId.isNotBlank() && matchTitle.isNotBlank(), onClick = {
+                        busy = true; error = null
+                        scope.launch {
+                            try {
+                                SupabaseRepository.createMatch(token, tournamentId, matchTitle, mapName, startsAt)
+                                onInfo("Match schedule added.")
+                                matchTitle = ""; startsAt = ""
+                            } catch (e: Exception) { error = e.message ?: "Could not add match." }
+                            finally { busy = false }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) { Text(if (busy) "Saving…" else "Add match") }
+                }
+            }
+        }
+        item {
+            Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("3. Publish announcement", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = announcementTitle, onValueChange = { announcementTitle = it.take(100) }, label = { Text("Announcement title") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = announcementBody, onValueChange = { announcementBody = it.take(1000) }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !busy && announcementTitle.isNotBlank() && announcementBody.isNotBlank(), onClick = {
+                        busy = true; error = null
+                        scope.launch {
+                            try {
+                                SupabaseRepository.createAnnouncement(token, announcementTitle, announcementBody)
+                                onInfo("Announcement published.")
+                                announcementTitle = ""; announcementBody = ""
+                            } catch (e: Exception) { error = e.message ?: "Could not publish announcement." }
+                            finally { busy = false }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) { Text(if (busy) "Publishing…" else "Publish announcement") }
+                }
+            }
+        }
+        if (error != null) item { Text(error!!, color = Terracotta, fontSize = 12.sp) }
+        item { Text("Admin permissions are enforced by Supabase Row Level Security. Keep your admin account private.", color = Muted, fontSize = 11.sp) }
         item { Footer() }
     }
 }
