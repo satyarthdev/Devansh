@@ -83,6 +83,12 @@ object SupabaseRepository {
         request("rest/v1/announcements", "POST", row, token, "return=minimal")
     }
 
+    suspend fun createResult(token: String, matchId: String, teamId: String, placement: Int, points: Double, kills: Int): Unit = withContext(Dispatchers.IO) {
+        val row = JSONObject().put("match_id", matchId.trim()).put("team_id", teamId.trim())
+            .put("placement", placement).put("points", points).put("kills", kills)
+        request("rest/v1/results", "POST", row, token, "return=minimal")
+    }
+
     suspend fun fetchTournamentCount(): Int = withContext(Dispatchers.IO) {
         val body = request("rest/v1/tournaments?select=id&status=neq.draft")
         JSONArray(body).length()
