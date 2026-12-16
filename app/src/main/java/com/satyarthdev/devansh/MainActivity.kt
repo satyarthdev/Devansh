@@ -192,9 +192,20 @@ private fun MatchesScreen() {
 
 @Composable
 private fun ResultsScreen() {
+    var rows by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        rows = runCatching { SupabaseRepository.fetchRows("results", "id,placement,points,kills,created_at") }.getOrDefault(emptyList())
+        loading = false
+    }
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SectionTitle("Results & leaderboard", "Verified tournament standings") }
-        item { EmptyState(Icons.Rounded.EmojiEvents, "No results published yet", "We will show match results here after the organizer publishes verified scores.") }
+        item { SectionTitle("Results & leaderboard", "Published tournament standings") }
+        if (loading) item { Text("Loading results…", color = Muted) }
+        else if (rows.isEmpty()) item { EmptyState(Icons.Rounded.EmojiEvents, "No results published yet", "Verified scores will appear here after the organizer publishes them.") }
+        else items(rows.size) { i ->
+            val r = rows[i]
+            DataCard("Placement ${r.optString("placement", "—")}", "${r.optString("points", "0")} points  •  ${r.optString("kills", "0")} kills")
+        }
         item { Footer() }
     }
 }
