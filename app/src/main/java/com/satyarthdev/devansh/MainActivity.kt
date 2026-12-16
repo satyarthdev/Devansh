@@ -41,6 +41,16 @@ fun DevanshApp() {
     var tab by remember { mutableStateOf("Home") }
     var showLogin by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var backendMessage by remember { mutableStateOf("Connecting to tournament database…") }
+
+    LaunchedEffect(Unit) {
+        backendMessage = try {
+            val count = SupabaseRepository.fetchTournamentCount()
+            "Online database connected • $count tournaments"
+        } catch (_: Exception) {
+            "Database connection unavailable • Please try again later"
+        }
+    }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -71,7 +81,8 @@ fun DevanshApp() {
                 when (tab) {
                     "Home" -> HomeScreen(
                         onMatches = { tab = "Matches" },
-                        onRegister = { notice = "Tournament registration will open when the official tournament is published." }
+                        onRegister = { notice = "Tournament registration will open when the official tournament is published." },
+                        backendMessage = backendMessage
                     )
                     "Matches" -> MatchesScreen()
                     "Results" -> ResultsScreen()
@@ -109,7 +120,7 @@ private fun Header(onLogin: () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(onMatches: () -> Unit, onRegister: () -> Unit) {
+private fun HomeScreen(onMatches: () -> Unit, onRegister: () -> Unit, backendMessage: String) {
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -134,6 +145,11 @@ private fun HomeScreen(onMatches: () -> Unit, onRegister: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.Rounded.ArrowForward, contentDescription = null)
                 }
+            }
+        }
+        item {
+            Surface(color = Paper, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(backendMessage, Modifier.padding(14.dp), color = Muted, fontSize = 12.sp)
             }
         }
         item { SectionTitle("Explore DEVANSH", "Everything you need for the competition") }
