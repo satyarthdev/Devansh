@@ -424,6 +424,34 @@ private fun AdminPanel(token: String, onBack: () -> Unit, onInfo: (String) -> Un
                 }
             }
         }
+        item {
+            var resultMatchId by remember { mutableStateOf("") }
+            var resultTeamId by remember { mutableStateOf("") }
+            var placement by remember { mutableStateOf("1") }
+            var points by remember { mutableStateOf("0") }
+            var kills by remember { mutableStateOf("0") }
+            Surface(color = Paper, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("4. Publish verified result", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = resultMatchId, onValueChange = { resultMatchId = it.trim() }, label = { Text("Match UUID") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = resultTeamId, onValueChange = { resultTeamId = it.trim() }, label = { Text("Team UUID") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = placement, onValueChange = { placement = it.filter(Char::isDigit).take(3) }, label = { Text("Placement") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = points, onValueChange = { points = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) }, label = { Text("Points") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = kills, onValueChange = { kills = it.filter(Char::isDigit).take(3) }, label = { Text("Kills") }, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !busy && resultMatchId.isNotBlank() && resultTeamId.isNotBlank(), onClick = {
+                        busy = true; error = null
+                        scope.launch {
+                            try {
+                                SupabaseRepository.createResult(token, resultMatchId, resultTeamId, placement.toIntOrNull() ?: 1, points.toDoubleOrNull() ?: 0.0, kills.toIntOrNull() ?: 0)
+                                onInfo("Verified result published.")
+                                resultMatchId = ""; resultTeamId = ""
+                            } catch (e: Exception) { error = e.message ?: "Could not publish result." }
+                            finally { busy = false }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Terracotta)) { Text(if (busy) "Saving…" else "Publish result") }
+                }
+            }
+        }
         if (error != null) item { Text(error!!, color = Terracotta, fontSize = 12.sp) }
         item { Text("Admin permissions are enforced by Supabase Row Level Security. Keep your admin account private.", color = Muted, fontSize = 11.sp) }
         item { Footer() }
